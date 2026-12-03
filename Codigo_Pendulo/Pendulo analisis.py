@@ -66,7 +66,7 @@ def periodo(d):
     return T.mean(), T.std(ddof=1) if len(T) > 1 else np.nan, len(tc)
 
 
-def main():
+def obtener_datos():
     CARPETA_SALIDA.mkdir(exist_ok=True)
     bloques = leer_bloques(ARCHIVO)
     datos = {amp: procesar(d) for amp, d in bloques.items()}
@@ -75,8 +75,8 @@ def main():
     filas = []
     for amp, d in datos.items():
         T, sT, n = periodo(d)
-        a_med = (d["phi_s"].max() - d["phi_s"].min()) / 2          # amplitud medida (rad)
-        T_corr = T0 * (1 + a_med ** 2 / 16)                         # 1ra correccion por amplitud
+        a_med = (d["phi_s"].max() - d["phi_s"].min()) / 2
+        T_corr = T0 * (1 + a_med ** 2 / 16)
         filas.append({
             "amplitud nominal (grados)": amp,
             "amplitud medida (grados)": np.rad2deg(a_med),
@@ -89,67 +89,20 @@ def main():
             "T corregido (s)": T_corr,
             "T medido / T0": T / T0,
         })
-        # Un CSV por amplitud con todo lo calculado
         d.to_csv(CARPETA_SALIDA / f"pendulo_{int(amp)}grados.csv", index=False)
 
     resumen = pd.DataFrame(filas)
     resumen.to_csv(CARPETA_SALIDA / "resumen.csv", index=False)
     print(f"L = {LONGITUD} m  ->  T0 = 2*pi*sqrt(L/g) = {T0:.3f} s\n")
     print(resumen.round(3).to_string(index=False))
+    return datos, resumen, T0
 
-    # ---- Grafico 1: posicion angular vs tiempo, todas las amplitudes ----
-    fig, ax = plt.subplots(figsize=(9, 4.5))
-    for amp, d in datos.items():
-        ax.plot(d["t"], d["phi_deg"], ".", ms=3, alpha=0.4)
-        ax.plot(d["t"], np.rad2deg(d["phi_s"]), lw=1.5, label=f"{amp:g}°")
-    ax.set(xlabel="Tiempo (s)", ylabel="Ángulo respecto de la vertical (°)",
-           title="Posición angular vs tiempo")
-    ax.axhline(0, color="k", lw=0.5)
-    ax.grid(alpha=0.3)
-    ax.legend(title="Amplitud")
-    fig.tight_layout()
-    fig.savefig(CARPETA_SALIDA / "theta_vs_t.png", dpi=150)
 
-    # ---- Grafico 2: una figura por amplitud con theta, omega, alfa, Vt, At, An ----
-    for amp, d in datos.items():
-        fig, axs = plt.subplots(3, 2, figsize=(11, 8), sharex=True)
-        paneles = [
-            ("phi_deg", "θ (°)", None), ("omega_s", "ω (rad/s)", "omega"),
-            ("alfa_s", "α (rad/s²)", "alfa"), ("Vt_s", "Vt (m/s)", "Vt"),
-            ("At_s", "At (m/s²)", "At"), ("An_s", "An (m/s²)", "An"),
-        ]
-        for ax, (col, lab, col_excel) in zip(axs.T.ravel(), paneles):
-            if col == "phi_deg":
-                ax.plot(d["t"], d["phi_deg"], ".", ms=3, alpha=0.5, label="medido")
-                ax.plot(d["t"], np.rad2deg(d["phi_s"]), lw=1.5, label="suavizado")
-            else:
-                if col_excel:
-                    ax.plot(d["t"], d[col_excel], ".", ms=3, alpha=0.3, label="Excel (sin suavizar)")
-                ax.plot(d["t"], d[col], lw=1.5, label="suavizado")
-            ax.set_ylabel(lab)
-            ax.grid(alpha=0.3)
-            ax.legend(fontsize=7)
-        axs[-1, 0].set_xlabel("Tiempo (s)")
-        axs[-1, 1].set_xlabel("Tiempo (s)")
-        fig.suptitle(f"Péndulo - amplitud {amp:g}°")
-        fig.tight_layout()
-        fig.savefig(CARPETA_SALIDA / f"analisis_{int(amp)}grados.png", dpi=150)
-
-    # ---- Grafico 3: periodo vs amplitud (chequeo fisico) ----
-    fig, ax = plt.subplots(figsize=(6, 4))
-    ax.errorbar(resumen["amplitud medida (grados)"], resumen["T medido (s)"],
-                yerr=resumen["desvio T (s)"].fillna(0), fmt="o", capsize=3, label="T medido")
-    a = np.linspace(0, resumen["amplitud medida (grados)"].max() * 1.1, 100)
-    ax.plot(a, T0 * (1 + np.deg2rad(a) ** 2 / 16), "--", label="T0·(1 + θ0²/16)")
-    ax.axhline(T0, color="gray", lw=0.8, label="T0 (ángulo chico)")
-    ax.set(xlabel="Amplitud (°)", ylabel="Período (s)", title="Período vs amplitud")
-    ax.grid(alpha=0.3)
-    ax.legend()
-    fig.tight_layout()
-    fig.savefig(CARPETA_SALIDA / "periodo_vs_amplitud.png", dpi=150)
-
-    print(f"\nResultados guardados en: {CARPETA_SALIDA.resolve()}")
-    plt.show()
+def main():
+    datos, resumen, T0 = obtener_datos()
+    # Importamos y abrimos la interfaz pasándole los datos ya calculados
+    from interfaz import iniciar_interfaz
+    iniciar_interfaz(datos, resumen, T0)
 
 
 if __name__ == "__main__":
